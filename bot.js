@@ -8,8 +8,9 @@ http.createServer((req, res) => {
 }).listen(process.env.PORT || 3000);
 
 const token = process.env.BOT_TOKEN;
-}).catch((err) => {
- console.error('send ERROR:', err.message);
+const bot =new TelegramBot(token, {
+   polling: true,
+   request: { agentOptions: { family: 4 } }
 });
 
 bot.onText(/\/start/, (msg) => {
