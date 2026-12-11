@@ -17,10 +17,10 @@ bot.onText(/\/start/, (msg) => {
   bot.sendMessage(chatId, welcomeText, { 
       reply_markup: {
           inline_keyboard: [
-              [{ text: "play bingo", web_app: { url: "https://adeybb.github.io/my-feta-/" } }],
+              [{ text: "play Bingo", web_app: { url: "https://adeybb.github.io/my-feta-/" } }],
               [
                 { text: "deposite", callback_data: "deposit" },
-                { text: "withdraw", callback: "withdraw" }
+                { text: "withdraw", callback_data: "withdraw" }
               ]
                 [{ text: "Balance", callback_data: "balance" }]
              ]
