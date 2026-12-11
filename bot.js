@@ -1,9 +1,9 @@
 
-const http = require('https');
+const http = require('http');
 const TelegramBot = require('node-telegram-bot-api');
 
-hettp.creatServer((req, res) => {
-     res writeHead(200);
+http.creatServer((req, res) => {
+     res. writeHead(200);
      res.end('Bot is running');
 }).Listen(process.env.PORT || 3000);
 
