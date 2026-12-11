@@ -11,7 +11,7 @@ const token = process.env.BOT_TOKEN;
 const bot = new TelegramBot(token, { polling: true });
 
 bot.onText(/\/start/, (msg) => {
-    const chatId = msg.chat.Id;
+    const chatid = msg.chat.id;
     const welcomeText = "welcome to adey feta Bingo!\n\nChoose an option below:";
 
   bot.sendMessage(chatId, welcomeText, { 
