@@ -2,10 +2,10 @@
 const http = require('http');
 const TelegramBot = require('node-telegram-bot-api');
 
-http.creatServer((req, res) => {
+http.createServer((req, res) => {
      res. writeHead(200);
      res.end('Bot is running');
-}).Listen(process.env.PORT || 3000);
+}).listen(process.env.PORT || 3000);
 
 const token = process.env.BOT_TOKEN;
 const bot = new TelegramBot(token, { polling: true });
