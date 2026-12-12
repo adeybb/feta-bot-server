@@ -20,7 +20,48 @@ bot.onText(/\/start/, (msg) => {
     }
   }).catch((err) => console.error('SEND ERROR:', err.message));
 });
+const WEB_APP_URL = "https://adeybb.github.io/my-feta-/";
 
+bot.onText(/\/play/, (msg) => {
+  bot.sendMessage(msg.chat.id, "🎱 ጨዋታውን ለመጀመር ከታች ያለውን ቁልፍ ይጫኑ፦", {
+    reply_markup: {
+      inline_keyboard: [[{ text: "🎮 ፈታ ቢንጎ ተጫወት", web_app: { url: WEB_APP_URL } }]]
+    }
+  }).catch((err) => console.error("PLAY ERROR:", err.message));
+});
+
+bot.onText(/\/account/, async (msg) => {
+  try {
+    const tgUser = "tg_" + msg.from.id;
+    const rows = await sbReq(`wallets?username=eq.${tgUser}&select=balance`);
+    if (!rows || rows.length === 0) {
+      return bot.sendMessage(msg.chat.id, "⚠️ መጀመሪያ /start ብለው ስልክ ቁጥርዎን ያጋሩ።");
+    }
+    bot.sendMessage(msg.chat.id, `💰 ያለዎት ባለንስ፦ ${Number(rows[0].balance).toFixed(2)} ETB`, {
+      reply_markup: {
+        inline_keyboard: [[{ text: "📊 ሙሉ ሂሳብ ክፈት", web_app: { url: WEB_APP_URL } }]]
+      }
+    });
+  } catch (e) {
+    console.error("ACCOUNT ERROR:", e.message);
+  }
+});
+
+bot.onText(/\/deposit/, (msg) => {
+  bot.sendMessage(msg.chat.id, "📥 ገቢ (Deposit) ለማድረግ ከታች ያለውን ቁልፍ ተጭነው «ዴፖዚት» የሚለውን ይምረጡ፦", {
+    reply_markup: {
+      inline_keyboard: [[{ text: "📥 ዴፖዚት አድርግ", web_app: { url: WEB_APP_URL } }]]
+    }
+  }).catch((err) => console.error("DEPOSIT ERROR:", err.message));
+});
+
+bot.onText(/\/withdraw/, (msg) => {
+  bot.sendMessage(msg.chat.id, "📤 ወጪ (Withdraw) ለማድረግ ከታች ያለውን ቁልፍ ተጭነው «ዊዝድሮ» የሚለውን ይምረጡ፦", {
+    reply_markup: {
+      inline_keyboard: [[{ text: "📤 ዊዝድሮ አድርግ", web_app: { url: WEB_APP_URL } }]]
+    }
+  }).catch((err) => console.error("WITHDRAW ERROR:", err.message));
+});
 bot.on('contact', async (msg) => {
   try {
     const phone = msg.contact.phone_number;
