@@ -5,13 +5,38 @@ const bot = new TelegramBot(process.env.BOT_TOKEN, {
 });
 
 bot.on('polling_error', (err) => console.error('POLLING ERROR:', err.message));
-
 bot.onText(/\/start/, (msg) => {
-  bot.sendMessage(msg.chat.id, "🎲 ወደ ፈታ ቢንጎ እንኳን ደህና መጡ!", {
+  bot.sendMessage(msg.chat.id, "🎮 ወደ ፈታ ቢንጎ እንኳን ደህና መጡ!\nለመጀመር እባክዎ ከታች ያለውን ቁልፍ በመንካት ስልክ ቁጥርዎን ያጋሩ፦", {
     reply_markup: {
-      inline_keyboard: [[{ text: "🎱 ጨዋታ ክፈት", web_app: { url: "https://adeybb.github.io/my-feta-/" } }]]
+      keyboard: [[{ text: "📱 ስልክ ቁጥሬን ላክ (Register)", request_contact: true }]],
+      resize_keyboard: true,
+      one_time_keyboard: true
     }
   }).catch((err) => console.error('SEND ERROR:', err.message));
+});
+
+bot.on('contact', async (msg) => {
+  try {
+    const phone = msg.contact.phone_number;
+    const fullName = [msg.contact.first_name, msg.contact.last_name].filter(Boolean).join(" ");
+    const tgUser = "tg_" + msg.from.id;
+    const existing = await sbReq(`wallets?username=eq.${tgUser}&select=id`);
+    if (existing && existing.length > 0) {
+      await sbReq(`wallets?id=eq.${existing[0].id}`, "PATCH", { phone, full_name: fullName });
+    } else {
+      await sbReq("wallets", "POST", { username: tgUser, phone, full_name: fullName, balance: 0 });
+    }
+    await bot.sendMessage(msg.chat.id, `✅ እንኳን ደህና መጡ ${fullName}!\nስልክ ቁጥርዎ (${phone}) ተመዝግቧል።`, {
+      reply_markup: { remove_keyboard: true }
+    });
+    await bot.sendMessage(msg.chat.id, "👇 አሁን መጫወት ይችላሉ፦", {
+      reply_markup: {
+        inline_keyboard: [[{ text: "🎱 ጨዋታ ክፈት", web_app: { url: "https://adeybb.github.io/my-feta-/" } }]]
+      }
+    });
+  } catch (err) {
+    console.error('CONTACT ERROR:', err.message);
+  }
 });
 const http = require('http');
 
