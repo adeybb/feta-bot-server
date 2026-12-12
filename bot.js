@@ -5,6 +5,12 @@ const bot = new TelegramBot(process.env.BOT_TOKEN, {
 });
 
 bot.on('polling_error', (err) => console.error('POLLING ERROR:', err.message));
+bot.setMyCommands([
+  { command: 'play', description: '🎮 ጌም ይጫወቱ' },
+  { command: 'account', description: '💰 ሂሳብ ማረጋገጫ' },
+  { command: 'deposit', description: '📥 ገቢ ማድረግ' },
+  { command: 'withdraw', description: '📤 ወጪ ማድረግ' }
+]).catch((err) => console.error('CMD ERROR:', err.message));
 bot.onText(/\/start/, (msg) => {
   bot.sendMessage(msg.chat.id, "🎮 ወደ ፈታ ቢንጎ እንኳን ደህና መጡ!\nለመጀመር እባክዎ ከታች ያለውን ቁልፍ በመንካት ስልክ ቁጥርዎን ያጋሩ፦", {
     reply_markup: {
