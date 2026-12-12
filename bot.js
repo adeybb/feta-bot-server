@@ -12,7 +12,8 @@ bot.setMyCommands([
   { command: 'withdraw', description: '📤 ወጪ ማድረግ' }
 ]).catch((err) => console.error('CMD ERROR:', err.message));
 bot.onText(/\/start/, (msg) => {
-  bot.sendMessage(msg.chat.id, "🎮 ወደ ፈታ ቢንጎ እንኳን ደህና መጡ!\nለመጀመር እባክዎ ከታች ያለውን ቁልፍ በመንካት ስልክ ቁጥርዎን ያጋሩ፦", {
+  bot.sendPhoto(msg.chat.id, "./logo.jpg", {
+    caption: "👋 ወደ ፌታ ቢንጎ እንኳን ደህና መጡ!\n\nለመጀመር እባክዎ ከታች ያለውን ቁልፍ በመንካት ስልክ ቁጥርዎን ያጋሩ::",
     reply_markup: {
       keyboard: [[{ text: "📱 ስልክ ቁጥሬን ላክ (Register)", request_contact: true }]],
       resize_keyboard: true,
