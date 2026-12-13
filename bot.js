@@ -86,7 +86,8 @@ bot.on('contact', async (msg) => {
     console.error('CONTACT ERROR:', err.message);
   }
 });
-const http = require('http');
+const WEB_APP_URL = "https://adeybb.github.io/my-feta-/";
+const http = require('http')
 
 const SB_URL = "https://njvpyyemxvjrvbijrnqr.supabase.co";
 const SB_KEY = process.env.SUPABASE_KEY || "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5qdnB5eWVteHZqcnZiaWpybnFyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwNjY4MzIsImV4cCI6MjExMjY0MjgzMn0.y7oSDQeXO9xFGuwQi8Ne7A9BOOtLl_fwOwgPPveGusc";
