@@ -11,7 +11,9 @@ bot.setMyCommands([
   { command: 'deposit', description: '📥 ገቢ ማድረግ' },
   { command: 'withdraw', description: '📤 ወጪ ማድረግ' }
 ]).catch((err) => console.error('CMD ERROR:', err.message));
-bot.onText(/\/start/, (msg) => {
+const pendingRef = {};
+bot.onText(/\/start(?:\s+(\S+))?/, (msg, match) => {
+  if (match && match[1]) pendingRef[msg.from.id] = match[1];
   bot.sendPhoto(msg.chat.id, "./logo.jpg", {
     caption: "👋 ወደ ፌታ ቢንጎ እንኳን ደህና መጡ!\n\nለመጀመር እባክዎ ከታች ያለውን ቁልፍ በመንካት ስልክ ቁጥርዎን ያጋሩ::",
     reply_markup: {
@@ -71,8 +73,18 @@ bot.on('contact', async (msg) => {
     const existing = await sbReq(`wallets?username=eq.${tgUser}&select=id`);
     if (existing && existing.length > 0) {
       await sbReq(`wallets?id=eq.${existing[0].id}`, "PATCH", { phone, full_name: fullName });
-    } else {
-      await sbReq("wallets", "POST", { username: tgUser, phone, full_name: fullName, balance: 0 });
+    } else
+      await sbReq("wallets", "POST", { user_id: String(msg.from.id), username: tgUser, phone, full_name: fullName, balance: 0, play_balance: 0 });
+      const refId = pendingRef[msg.from.id];
+      if (refId && refId !== String(msg.from.id)) {
+        const rw = await sbReq(`wallets?or=(user_id.eq.${encodeURIComponent(refId)},username.eq.tg_${encodeURIComponent(refId)})&limit=1`);
+        if (Array.isArray(rw) && rw[0]) {
+          await sbReq(`wallets?id=eq.${rw[0].id}`, "PATCH", { play_balance: Number(rw[0].play_balance || 0) + 10 });
+          await sbReq("transactions", "POST", { wallet_id: rw[0].id, tx_type: "bonus", amount: 10, detail: `Referral: ${fullName}` });
+          bot.sendMessage(refId, `🎁 ${fullName} በግብዣ ሊንክዎ ስለተመዘገበ 10 ETB ቦነስ ወደ Play Wallet ገብቶልዎታል!`).catch(() => {});
+        }
+        delete pendingRef[msg.from.id];
+      }
     }
     await bot.sendMessage(msg.chat.id, `✅ እንኳን ደህና መጡ ${fullName}!\nስልክ ቁጥርዎ (${phone}) ተመዝግቧል።`, {
       reply_markup: { remove_keyboard: true }
@@ -167,41 +179,29 @@ if (req.method === "GET" && req.url === "/game-state") {
     req.on("data", c => raw += c);
     req.on("end", async () => {
       try {
-        const { username, tx_ref } = JSON.parse(raw);
-        const cleanRef = String(tx_ref || "").trim().replace(/[^A-Za-z0-9]/g, "");
+        const d = JSON.parse(raw || "{}");
+        const rawRef = String(d.tx_ref || d.sms || "").trim();
+        const refMatch = rawRef.match(/\b([A-Z0-9]{8,14})\b/);
+        const cleanRef = refMatch ? refMatch[1] : rawRef.replace(/[^A-Za-z0-9]/g, "");
         if (!cleanRef) return res.end(JSON.stringify({ ok: false, reason: "Invalid ID" }));
-
-        // 1. ከዚህ በፊት ጥቅም ላይ ያልዋለ መሆኑን አረጋግጥ
         const used = await sbReq(`deposit_requests?tx_ref=eq.${cleanRef}&status=eq.approved`);
-        if (Array.isArray(used) && used.length > 0) {
-          return res.end(JSON.stringify({ ok: false, reason: "ይህ ID ቀድሞውኑ ጥቅም ላይ ውሏል!" }));
-        }
-
-        // 2. የEthio Telecom ሪሲት ገጽን አንብብ
+        if (Array.isArray(used) && used.length > 0) return res.end(JSON.stringify({ ok: false, reason: "ይህ ID ቀድሞውኑ ጥቅም ላይ ውሏል!" }));
         const r = await fetch(`https://transactioninfo.ethiotelecom.et/receipt/${cleanRef}`);
         const html = await r.text();
         const hasPhone = html.includes(MY_PHONE) || html.includes("251945212390");
-        const amtMatch = html.match(/Settled Amount[\s\S]{0,120}?([0-9]+(?:\.[0-9]+)?)\s*Birr/i)
-                      || html.match(/([0-9]+(?:\.[0-9]+)?)\s*ETB/i);
-
-        if (!hasPhone || !amtMatch) {
-          return res.end(JSON.stringify({ ok: false, reason: "ሪሲቱ አልተገኘም — ወደ Admin ይላካል።" }));
-        }
-
+        const amtMatch = html.match(/Settled Amount[\s\S]{0,120}?([0-9]+(?:\.[0-9]+)?)\s*Birr/i) || html.match(/([0-9]+(?:\.[0-9]+)?)\s*ETB/i);
+        if (!hasPhone || !amtMatch) return res.end(JSON.stringify({ ok: false, reason: "ረሲቱ አልተገኘም — ወደ Admin ይላካል።" }));
         const amount = parseFloat(amtMatch[1]);
-        let wallets = await sbReq(`wallets?username=eq.${encodeURIComponent(username)}`);
-        let w = wallets[0];
+        const uid = String(d.user_id || ""), uname = String(d.username || "");
+        let wallets = await sbReq(`wallets?or=(user_id.eq.${encodeURIComponent(uid)},username.eq.${encodeURIComponent(uname)})&limit=1`);
+        let w = Array.isArray(wallets) ? wallets[0] : null;
         if (!w) {
-          const created = await sbReq("wallets", "POST", { username, balance: 0, total_deposited: 0, total_withdrawn: 0 });
+          const created = await sbReq("wallets", "POST", { user_id: uid, username: uname || ("tg_" + uid), balance: 0, play_balance: 0, total_deposited: 0, total_withdrawn: 0 });
           w = created[0];
         }
-
-        await sbReq(`wallets?id=eq.${w.id}`, "PATCH", {
-          balance: Number(w.balance) + amount,
-          total_deposited: Number(w.total_deposited) + amount
-        });
+        await sbReq(`wallets?id=eq.${w.id}`, "PATCH", { play_balance: Number(w.play_balance || 0) + amount, total_deposited: Number(w.total_deposited || 0) + amount });
         await sbReq("transactions", "POST", { wallet_id: w.id, tx_type: "deposit", amount, detail: `Auto Telebirr (${cleanRef})` });
-        await sbReq("deposit_requests", "POST", { username, method: "Telebirr", amount, tx_ref: cleanRef, status: "approved" });
+        await sbReq("deposit_requests", "POST", { username: w.username || uname, method: "Telebirr", amount, tx_ref: cleanRef, status: "approved" });
 
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ ok: true, amount }));
