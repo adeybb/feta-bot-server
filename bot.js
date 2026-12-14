@@ -9,7 +9,8 @@ bot.setMyCommands([
   { command: 'play', description: '🎮 ጌም ይጫወቱ' },
   { command: 'account', description: '💰 ሂሳብ ማረጋገጫ' },
   { command: 'deposit', description: '📥 ገቢ ማድረግ' },
-  { command: 'withdraw', description: '📤 ወጪ ማድረግ' }
+  { command: 'withdraw', description: '📤 ወጪ ማድረጊያ' },
+  { command: 'invite', description: '🎁 ጓደኛ ጋብዝ (10 ETB)' }
 ]).catch((err) => console.error('CMD ERROR:', err.message));
 const pendingRef = {};
 bot.onText(/\/start(?:\s+(\S+))?/, (msg, match) => {
@@ -64,6 +65,16 @@ bot.onText(/\/withdraw/, (msg) => {
       inline_keyboard: [[{ text: "📤 ዊዝድሮ አድርግ", web_app: { url: WEB_APP_URL } }]]
     }
   }).catch((err) => console.error("WITHDRAW ERROR:", err.message));
+});
+bot.onText(/\/invite/, (msg) => {
+  const link = `https://t.me/Adey_feta_app_bot?start=${msg.from.id}`;
+  const shareText = encodeURIComponent(`🎱 ወደ ፈታ ቢንጎ (Feta Bingo) ይቀላቀሉ! በ 10 ብር ካርቴላ 80% ሽልማት ያሸንፉ!`);
+  bot.sendMessage(msg.chat.id, `🎁 *ጓደኛ ጋብዘው 10 ETB ቦነስ ያግኙ!*\n\nይህን የግብዣ ሊንክዎን ለጓደኞችዎ ይላኩ። በሊንክዎ ሲመዘገቡ *10 ETB* ወደ Play Wallet ይገባልዎታል፦\n\n\`${link}\``, {
+    parse_mode: "Markdown",
+    reply_markup: {
+      inline_keyboard: [[{ text: "📤 ለጓደኛ ላክ (Share)", url: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${shareText}` }]]
+    }
+  }).catch((err) => console.error("INVITE ERROR:", err.message));
 });
 bot.on('contact', async (msg) => {
   try {
