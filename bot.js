@@ -16,7 +16,7 @@ const pendingRef = {};
 bot.onText(/\/start(?:\s+(\S+))?/, (msg, match) => {
   if (match && match[1]) pendingRef[msg.from.id] = match[1];
   bot.sendPhoto(msg.chat.id, require('fs').readdirSync('.').find(f => /\.(jpg|jpeg)$/i.test(f)) || "./logo.jpg", {
-    caption: "🎱 እንኳን ወደ ፈታ ቢንጎ (Feta Bingo) በደህና መጡ!\n\n🏆 በ 10 ብር ካርቴላ በመግዛት 80% ሽልማት ያሸንፉ!\n⚡ ፈጣን Telebirr Deposit & Withdraw\n🎁 ጓደኞችዎን ሲጋብዙ 10 ETB ቦነስ!\n\nለመመዝገብ እባክዎ ከታች ያለውን ቁልፍ በመንካት ስልክ ቁጥርዎን ይላኩ፦",
+    caption: "🎱 እንኳን ወደ ፈታ ቢንጎ (Feta Bingo) በደህና መጡ!\n\n🏆 በ 10 ብር ካርቴላ በመግዛት 70% ሽልማት ያሸንፉ!\n⚡ ፈጣን Telebirr Deposit & Withdraw\n🎁 ጓደኞችዎን ሲጋብዙ 10 ETB ቦነስ!\n\nለመመዝገብ እባክዎ ከታች ያለውን ቁልፍ በመንካት ስልክ ቁጥርዎን ይላኩ፦",
     reply_markup: {
       keyboard: [[{ text: "📱 ስልክ ቁጥሬን ላክ (Register)", request_contact: true }]],
       resize_keyboard: true,
@@ -169,7 +169,7 @@ if (req.method === "GET" && req.url === "/game-state") {
         }
         if (req.url === "/claim-win") {
           if (game.phase !== "playing" || game.winner) return res.end(JSON.stringify({ ok: false }));
-          const winAmt = game.prize > 0 ? game.prize : 8;
+          const winAmt = game.prize > 0 ? game.prize : 7;
           game.winner = { name: d.name || "Player", cardNum: d.cardNum, amount: winAmt };
           game.phase = "ended";
           setTimeout(resetGame, 4000);
