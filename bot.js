@@ -86,7 +86,7 @@ bot.on('contact', async (msg) => {
     console.error('CONTACT ERROR:', err.message);
   }
 });
-const WEB_APP_URL = "https://adeybb.github.io/my-feta-/";
+
 const http = require('http')
 
 const SB_URL = "https://njvpyyemxvjrvbijrnqr.supabase.co";
