@@ -15,7 +15,7 @@ const pendingRef = {};
 bot.onText(/\/start(?:\s+(\S+))?/, (msg, match) => {
   if (match && match[1]) pendingRef[msg.from.id] = match[1];
   bot.sendPhoto(msg.chat.id, require('fs').readdirSync('.').find(f => /\.(jpg|jpeg)$/i.test(f)) || "./logo.jpg", {
-    caption: "👋 ወደ ፌታ ቢንጎ እንኳን ደህና መጡ!\n\nለመጀመር እባክዎ ከታች ያለውን ቁልፍ በመንካት ስልክ ቁጥርዎን ያጋሩ::",
+    caption: "🎱 እንኳን ወደ ፈታ ቢንጎ (Feta Bingo) በደህና መጡ!\n\n🏆 በ 10 ብር ካርቴላ በመግዛት 80% ሽልማት ያሸንፉ!\n⚡ ፈጣን Telebirr Deposit & Withdraw\n🎁 ጓደኞችዎን ሲጋብዙ 10 ETB ቦነስ!\n\nለመመዝገብ እባክዎ ከታች ያለውን ቁልፍ በመንካት ስልክ ቁጥርዎን ይላኩ፦",
     reply_markup: {
       keyboard: [[{ text: "📱 ስልክ ቁጥሬን ላክ (Register)", request_contact: true }]],
       resize_keyboard: true,
