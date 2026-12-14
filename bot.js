@@ -106,12 +106,62 @@ async function sbReq(path, method = "GET", body = null) {
   });
   return res.json();
 }
-
+const game = { roundId: 1, phase: "waiting", sec: 45, takenNums: [], prize: 0, calledBalls: [], winner: null, tick: 0 };
+function resetGame() {
+  game.roundId++; game.phase = "waiting"; game.sec = 45;
+  game.takenNums = []; game.prize = 0; game.calledBalls = []; game.winner = null; game.tick = 0;
+}
+setInterval(() => {
+  if (game.phase === "waiting") {
+    game.sec--;
+    if (game.sec <= 0) {
+      if (game.takenNums.length === 0) game.sec = 45;
+      else { game.phase = "playing"; game.tick = 0; }
+    }
+  } else if (game.phase === "playing") {
+    game.tick++;
+    if (game.tick % 3 === 1) {
+      if (game.calledBalls.length >= 75) { resetGame(); return; }
+      let n; do { n = Math.floor(Math.random() * 75) + 1; } while (game.calledBalls.includes(n));
+      game.calledBalls.push(n);
+    }
+  }
+}, 1000);
 http.createServer(async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
   if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
-
+if (req.method === "GET" && req.url === "/game-state") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    return res.end(JSON.stringify(game));
+  }
+  if (req.method === "POST" && (req.url === "/buy-cards" || req.url === "/claim-win")) {
+    let raw = "";
+    req.on("data", c => raw += c);
+    req.on("end", () => {
+      try {
+        const d = JSON.parse(raw || "{}");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        if (req.url === "/buy-cards") {
+          if (game.phase !== "waiting") return res.end(JSON.stringify({ ok: false, reason: "Round started" }));
+          const nums = Array.isArray(d.nums) ? d.nums.map(Number) : [];
+          if (nums.some(n => game.takenNums.includes(n))) return res.end(JSON.stringify({ ok: false, reason: "Card taken" }));
+          game.takenNums.push(...nums);
+          game.prize += Number(d.prizeAdd || 0);
+          return res.end(JSON.stringify({ ok: true, game }));
+        }
+        if (req.url === "/claim-win") {
+          if (game.phase !== "playing" || game.winner) return res.end(JSON.stringify({ ok: false }));
+          const winAmt = game.prize > 0 ? game.prize : 8;
+          game.winner = { name: d.name || "Player", cardNum: d.cardNum, amount: winAmt };
+          game.phase = "ended";
+          setTimeout(resetGame, 4000);
+          return res.end(JSON.stringify({ ok: true, amount: winAmt, game }));
+        }
+      } catch (e) { res.writeHead(400); res.end(JSON.stringify({ ok: false })); }
+    });
+    return;
+  }
   if (req.method === "POST" && req.url === "/verify-telebirr") {
     let raw = "";
     req.on("data", c => raw += c);
