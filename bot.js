@@ -73,7 +73,7 @@ bot.on('contact', async (msg) => {
     const existing = await sbReq(`wallets?username=eq.${tgUser}&select=id`);
     if (existing && existing.length > 0) {
       await sbReq(`wallets?id=eq.${existing[0].id}`, "PATCH", { phone, full_name: fullName });
-    } else
+    } else {
       await sbReq("wallets", "POST", { user_id: String(msg.from.id), username: tgUser, phone, full_name: fullName, balance: 0, play_balance: 0 });
       const refId = pendingRef[msg.from.id];
       if (refId && refId !== String(msg.from.id)) {
@@ -86,14 +86,8 @@ bot.on('contact', async (msg) => {
         delete pendingRef[msg.from.id];
       }
     }
-    await bot.sendMessage(msg.chat.id, `✅ እንኳን ደህና መጡ ${fullName}!\nስልክ ቁጥርዎ (${phone}) ተመዝግቧል።`, {
-      reply_markup: { remove_keyboard: true }
-    });
-    await bot.sendMessage(msg.chat.id, "👇 አሁን መጫወት ይችላሉ፦", {
-      reply_markup: {
-        inline_keyboard: [[{ text: "🎱 ጨዋታ ክፈት", web_app: { url: "https://adeybb.github.io/my-feta-/" } }]]
-      }
-    });
+    await bot.sendMessage(msg.chat.id, `✅ እንኳን ደህና መጡ ${fullName}!\nስልክ ቁጥርዎ (${phone}) ተመዝግቧል።`, { reply_markup: { remove_keyboard: true } });
+    await bot.sendMessage(msg.chat.id, "👇 አሁን መጫወት ይችላሉ፦", { reply_markup: { inline_keyboard: [[{ text: "🎱 ጨዋታ ክፈት", web_app: { url: WEB_APP_URL } }]] } });
   } catch (err) {
     console.error('CONTACT ERROR:', err.message);
   }
