@@ -123,10 +123,10 @@ async function sbReq(path, method = "GET", body = null) {
   });
   return res.json();
 }
-const game = { roundId: 1, phase: "waiting", sec: 45, takenNums: [], prize: 0, calledBalls: [], winner: null, tick: 0 };
+const game = { roundId: 1, phase: "waiting", sec: 45, takenNums: [], prize: 0, bonusPot: 0, calledBalls: [], winner: null, tick: 0 };
 function resetGame() {
   game.roundId++; game.phase = "waiting"; game.sec = 45;
-  game.takenNums = []; game.prize = 0; game.calledBalls = []; game.winner = null; game.tick = 0;
+  game.takenNums = []; game.prize = game.bonusPot; game.calledBalls = []; game.winner = null; game.tick = 0;
 }
 setInterval(() => {
   if (game.phase === "waiting") {
@@ -152,7 +152,7 @@ if (req.method === "GET" && req.url === "/game-state") {
     res.writeHead(200, { "Content-Type": "application/json" });
     return res.end(JSON.stringify(game));
   }
-  if (req.method === "POST" && (req.url === "/buy-cards" || req.url === "/claim-win")) {
+  if (req.method === "POST" && (req.url === "/buy-cards" || req.url === "/claim-win" || req.url === "/set-bonus")) {
     let raw = "";
     req.on("data", c => raw += c);
     req.on("end", () => {
@@ -175,6 +175,13 @@ if (req.method === "GET" && req.url === "/game-state") {
           setTimeout(resetGame, 4000);
           return res.end(JSON.stringify({ ok: true, amount: winAmt, game }));
         }
+        if (req.url === "/set-bonus") {
+      if (String(d.pin) !== "4521") return res.end(JSON.stringify({ ok: false }));
+      const nextBonus = Math.max(0, Number(d.bonus || 0));
+      game.prize = Math.max(0, (game.prize - game.bonusPot) + nextBonus);
+      game.bonusPot = nextBonus;
+      return res.end(JSON.stringify({ ok: true, bonusPot: game.bonusPot, prize: game.prize }));
+    }
       } catch (e) { res.writeHead(400); res.end(JSON.stringify({ ok: false })); }
     });
     return;
