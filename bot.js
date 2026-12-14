@@ -14,7 +14,7 @@ bot.setMyCommands([
 const pendingRef = {};
 bot.onText(/\/start(?:\s+(\S+))?/, (msg, match) => {
   if (match && match[1]) pendingRef[msg.from.id] = match[1];
-  bot.sendPhoto(msg.chat.id, "./logo.jpg", {
+  bot.sendPhoto(msg.chat.id, require('fs').readdirSync('.').find(f => /\.(jpg|jpeg)$/i.test(f)) || "./logo.jpg", {
     caption: "👋 ወደ ፌታ ቢንጎ እንኳን ደህና መጡ!\n\nለመጀመር እባክዎ ከታች ያለውን ቁልፍ በመንካት ስልክ ቁጥርዎን ያጋሩ::",
     reply_markup: {
       keyboard: [[{ text: "📱 ስልክ ቁጥሬን ላክ (Register)", request_contact: true }]],
