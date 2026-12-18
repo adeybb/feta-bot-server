@@ -16,13 +16,7 @@ const bot = new TelegramBot(process.env.BOT_TOKEN, {
 });
 
 bot.on('polling_error', (err) => console.error('POLLING ERROR:', err.message));
-bot.setMyCommands([
-  { command: 'play', description: '🎮 ጌም ይጫወቱ' },
-  { command: 'account', description: '💰 ሂሳብ ማረጋገጫ' },
-  { command: 'deposit', description: '📥 ገቢ (10 ETB+)' },
-  { command: 'withdraw', description: '📤 ወጪ (100 ETB+)' },
-  { command: 'invite', description: '🔗 ጋብዝ & አግኝ (+10 ETB)' }
-]).catch((err) => console.error('CMD ERROR:', err.message));
+bot.deleteMyCommands().catch(() => {});
 
 const pendingRef = {};
 const userLang = {};
@@ -123,14 +117,11 @@ function sendAccount(chatId, tgId) {
 function sendDeposit(chatId) {
   return bot.sendMessage(
     chatId,
-    `📥 *ገቢ (Deposit)*\n\n` +
-    `በTelebirr ቢያንስ *${MIN_DEPOSIT} ETB* ወደሚከተለው ቁጥር ይላኩ፦\n` +
-    `📱 ስልክ: \`${MY_PHONE}\`\n` +
-    `👤 ስም: *${MY_NAME}*\n\n` +
-    `ከላኩ በኋላ ከታች ያለውን ቁልፍ ተጭነው «Deposit» ውስጥ የTelebirr SMS ወይም Transaction ID ያስገቡ።`,
+    `⚡ *ፈታ ቢንጎ — ፈጣን ገቢ (Deposit)*\n\n` +
+    `አሁን የሚሰራው የክፍያ መንገድ Telebirr ብቻ ነው። ለመቀጠል ከታች ይምረጡ፦`,
     {
       parse_mode: "Markdown",
-      reply_markup: { inline_keyboard: [[{ text: "📥 ዴፖዚት አድርግ", web_app: { url: WEB_APP_URL } }]] }
+      reply_markup: { inline_keyboard: [[{ text: "📱 Telebirr (ከ10 ETB ጀምሮ)", callback_data: "dep_telebirr" }]] }
     }
   ).catch((err) => console.error("DEPOSIT ERROR:", err.message));
 }
@@ -138,31 +129,83 @@ function sendDeposit(chatId) {
 function sendWithdraw(chatId) {
   return bot.sendMessage(
     chatId,
-    `📤 *ወጪ (Withdraw)*\n\n` +
-    `• ዝቅተኛ ወጪ: *100 ETB*\n` +
-    `• ወጪ ለማድረግ መጀመሪያ በእውነተኛ ዲፖዚት (${MIN_DEPOSIT} ETB+) ተጫውተው ማሸነፍ አለብዎት።\n\n` +
-    `ከታች ያለውን ቁልፍ ተጭነው «Withdraw» የሚለውን ይምረጡ፦`,
+    `💸 *ፈታ ቢንጎ — ወጪ (Withdraw)*\n\n` +
+    `ያሸነፉትን ገንዘብ የሚቀበሉበትን መንገድ ይምረጡ (ዝቅተኛ: *100 ETB*)፦`,
     {
       parse_mode: "Markdown",
-      reply_markup: { inline_keyboard: [[{ text: "📤 ዊዝድሮ አድርግ", web_app: { url: WEB_APP_URL } }]] }
+      reply_markup: {
+        inline_keyboard: [[
+          { text: "📱 Telebirr", callback_data: "with_telebirr" },
+          { text: "🏦 CBE", callback_data: "with_cbe" }
+        ]]
+      }
     }
   ).catch((err) => console.error("WITHDRAW ERROR:", err.message));
 }
 
-function sendInvite(chatId, tgId) {
+async function sendInvite(chatId, tgId) {
   const link = `https://t.me/Adey_feta_app_bot?start=${tgId}`;
-  const shareText = encodeURIComponent(`🎱 ወደ ፈታ ቢንጎ (Feta Bingo) ይቀላቀሉ! በ ${MIN_DEPOSIT} ብር ካርቴላ 70% ሽልማት ያሸንፉ!`);
+  const shareText = encodeURIComponent(`🎱 ፈታ ቢንጎን ይሞክሩ! በ ${MIN_DEPOSIT} ETB ካርቴላ 70% የጨዋታ ሽልማት ያሸንፉ!`);
+  let invitedCount = 0;
+  let playBal = 0;
+  try {
+    const [invRows, w] = await Promise.all([
+      sbReq(`wallets?select=id&referred_by=eq.${encodeURIComponent(String(tgId))}`).catch(() => []),
+      getWalletByTg(tgId).catch(() => null)
+    ]);
+    if (Array.isArray(invRows)) invitedCount = invRows.length;
+    if (w) playBal = Number(w.play_balance || 0);
+  } catch (e) {}
   return bot.sendMessage(
     chatId,
-    `🔗 *ጓደኛ ጋብዘው ${INVITE_BONUS} ETB ቦነስ ያግኙ!*\n\n` +
-    `ይህን የግብዣ ሊንክዎን ለጓደኞችዎ ይላኩ። በሊንክዎ አዲስ ተጫዋች ሲመዘገብ ለእርስዎ *${INVITE_BONUS} ETB* ወደ Play Wallet ይገባልዎታል፦\n\n` +
-    `\`${link}\``,
+    `🎯 *ፈታ ቢንጎ — አብረው ይጫወቱ፣ ${INVITE_BONUS} ETB ያግኙ!*\n\n` +
+    `የግል ሊንክዎን ለጓደኞችዎ ያጋሩ። እነሱ ሲመዘገቡ *${INVITE_BONUS} ETB* ቀጥታ ወደ Play Walletዎ ይጨመራል።\n\n` +
+    `🔗 \`${link}\`\n\n` +
+    `👥 የጋበዟቸው: *${invitedCount}*\n` +
+    `🎮 Play Wallet: *${playBal.toFixed(2)} ETB*`,
     {
       parse_mode: "Markdown",
-      reply_markup: { inline_keyboard: [[{ text: "📤 ለጓደኛ ላክ (Share)", url: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${shareText}` }]] }
+      reply_markup: { inline_keyboard: [[{ text: "🚀 ሊንኬን አጋራ (Share)", url: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${shareText}` }]] }
     }
   ).catch((err) => console.error("INVITE ERROR:", err.message));
 }
+
+bot.on('callback_query', async (q) => {
+  const chatId = q.message && q.message.chat && q.message.chat.id;
+  if (!chatId) return;
+  const data = q.data || "";
+  bot.answerCallbackQuery(q.id).catch(() => {});
+
+  if (data === "dep_telebirr") {
+    return bot.sendMessage(
+      chatId,
+      `📱 *Telebirr ዲፖዚት — ፈታ ቢንጎ*\n\n` +
+      `1️⃣ ቢያንስ *${MIN_DEPOSIT} ETB* ወደዚህ ቁጥር ይላኩ:\n` +
+      `   📞 \`${MY_PHONE}\`\n` +
+      `   👤 ስም: *${MY_NAME}*\n\n` +
+      `2️⃣ ከታች «ገቢ አረጋግጥ» የሚለውን ተጭነው የSMS ID ያስገቡ — ወዲያው ወደ Play Walletዎ ይገባል።`,
+      {
+        parse_mode: "Markdown",
+        reply_markup: { inline_keyboard: [[{ text: "✅ ገቢ አረጋግጥ (Deposit)", web_app: { url: WEB_APP_URL } }]] }
+      }
+    ).catch(() => {});
+  }
+
+  if (data === "with_telebirr" || data === "with_cbe") {
+    const bankName = data === "with_cbe" ? "🏦 CBE" : "📱 Telebirr";
+    return bot.sendMessage(
+      chatId,
+      `💸 *${bankName} ወጪ — ፈታ ቢንጎ*\n\n` +
+      `• ዝቅተኛ መጠን: *100 ETB*\n` +
+      `• ወጪ የሚፈቀደው በእውነተኛ ዲፖዚት (${MIN_DEPOSIT} ETB+) ተጫውተው ሲያሸንፉ ነው።\n\n` +
+      `ከታች ባለው ቁልፍ የ${bankName} አካውንትዎን አስገብተው ይላኩ፦`,
+      {
+        parse_mode: "Markdown",
+        reply_markup: { inline_keyboard: [[{ text: `💸 በ${bankName} ላክ (Withdraw)`, web_app: { url: WEB_APP_URL } }]] }
+      }
+    ).catch(() => {});
+  }
+});
 
 bot.onText(/\/start(?:\s+(\S+))?/, async (msg, match) => {
   if (match && match[1]) pendingRef[msg.from.id] = match[1];
