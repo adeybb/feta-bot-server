@@ -9,6 +9,92 @@ const MY_PHONE = "0945212390";
 const MY_NAME = "Yibrah";
 const MIN_DEPOSIT = 10;
 const INVITE_BONUS = 10;
+const SMS_SECRET = process.env.SMS_SECRET || "FETA4521";
+
+function extractTelebirrRef(text) {
+  const s = String(text || "").trim();
+  if (!s) return "";
+  const urlMatch = s.match(/\/receipt\/([A-Z0-9]{6,20})/i);
+  if (urlMatch) return urlMatch[1].toUpperCase();
+  const labelMatch = s.match(/transaction\s*(?:number|id|no\.?|ref)[:\s#]*([A-Z0-9]{6,20})/i);
+  if (labelMatch) return labelMatch[1].toUpperCase();
+  const tokens = s.match(/\b([A-Z0-9]{8,14})\b/gi) || [];
+  const alphaNum = tokens.find(t => /[A-Za-z]/.test(t) && /\d/.test(t));
+  if (alphaNum) return alphaNum.toUpperCase();
+  if (tokens.length > 0) return tokens[0].toUpperCase();
+  return s.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+}
+
+function extractTelebirrAmount(text) {
+  const s = String(text || "");
+  const patterns = [
+    /(?:received|credited|ተቀብለዋል|ገብቷል)[\s\S]{0,40}?(?:ETB|Birr|ብር)?\s*([0-9,]+(?:\.[0-9]+)?)/i,
+    /(?:ETB|Birr|ብር)\s*([0-9,]+(?:\.[0-9]+)?)/i,
+    /([0-9,]+(?:\.[0-9]+)?)\s*(?:ETB|Birr|ብር)/i
+  ];
+  for (const re of patterns) {
+    const m = s.match(re);
+    if (m) {
+      const val = parseFloat(String(m[1]).replace(/,/g, ""));
+      if (val && val > 0) return val;
+    }
+  }
+  return 0;
+}
+
+async function creditDepositToWallet({ uid, uname, amount, cleanRef, detailPrefix, existingReqId }) {
+  const ors = [];
+  if (uid) ors.push(`user_id.eq.${encodeURIComponent(uid)}`);
+  if (uname) ors.push(`username.eq.${encodeURIComponent(uname)}`);
+  let w = null;
+  if (ors.length > 0) {
+    const wallets = await sbReq(`wallets?or=(${ors.join(",")})&limit=1`);
+    w = Array.isArray(wallets) ? wallets[0] : null;
+  }
+  if (!w) {
+    const fallbackUser = uname || (uid ? "tg_" + uid : "player_" + cleanRef);
+    const created = await sbReq("wallets", "POST", {
+      user_id: uid || "",
+      username: fallbackUser,
+      balance: 0,
+      play_balance: 0,
+      total_deposited: 0,
+      total_withdrawn: 0
+    });
+    w = Array.isArray(created) ? created[0] : null;
+  }
+  if (!w) throw new Error("Wallet lookup failed");
+
+  const nextPlay = Number((Number(w.play_balance || 0) + amount).toFixed(2));
+  const nextDep = Number((Number(w.total_deposited || 0) + amount).toFixed(2));
+  await sbReq(`wallets?id=eq.${w.id}`, "PATCH", {
+    play_balance: nextPlay,
+    total_deposited: nextDep
+  });
+  await sbReq("transactions", "POST", {
+    wallet_id: w.id,
+    tx_type: "deposit",
+    amount,
+    detail: `${detailPrefix} (${cleanRef})`
+  });
+
+  if (existingReqId) {
+    await sbReq(`deposit_requests?id=eq.${existingReqId}`, "PATCH", {
+      username: w.username || uname || ("tg_" + uid),
+      amount,
+      status: "approved"
+    });
+  } else {
+    await sbReq("deposit_requests", "POST", {
+      username: w.username || uname || ("tg_" + uid),
+      method: "Telebirr",
+      amount,
+      tx_ref: cleanRef,
+      status: "approved"
+    });
+  }
+  return w;
+}
 
 const bot = new TelegramBot(process.env.BOT_TOKEN, {
   polling: true,
@@ -27,7 +113,19 @@ bot.setMyCommands([
 const pendingRef = {};
 const userLang = {};
 
-function getMainMenu() {
+function getMainMenu(lang = 'am') {
+  if (lang === 'en') {
+    return {
+      resize_keyboard: true,
+      keyboard: [
+        [{ text: "🎮 ጌም ይጫወቱ (PLAY)", web_app: { url: WEB_APP_URL } }],
+        [{ text: "👤 ፕሮፋይል" }, { text: "💰 ሂሳብ" }],
+        [{ text: "📥 ገቢ (Deposit)" }, { text: "📤 ወጪ (Withdraw)" }],
+        [{ text: "🔗 ጋብዝ & አግኝ" }],
+        [{ text: "🎟️ ፕሮሞ ኮድ" }, { text: "🌐 ቋንቋ (Language)" }]
+      ]
+    };
+  }
   return {
     resize_keyboard: true,
     keyboard: [
@@ -74,12 +172,14 @@ function sendAccountSummary(chatId, w) {
     `💰 መጫወቻ ሂሳብ (Play): ${playBal} ETB\n` +
     `💰 ዋና ሂሳብ (Main): ${mainBal} ETB\n\n` +
     `👇 ጨዋታውን ለመጀመር ቢያንስ ${MIN_DEPOSIT} ETB ዲፖዚት አድርገው «🎮 ጌም ይጫወቱ (PLAY)» የሚለውን ይጫኑ።`;
-  return bot.sendMessage(chatId, msg, { reply_markup: getMainMenu() });
+  return bot.sendMessage(chatId, msg, { reply_markup: getMainMenu(userLang[chatId]) });
 }
 
 function sendProfile(chatId, tgId) {
   return getWalletByTg(tgId).then((w) => {
-    if (!w) return bot.sendMessage(chatId, "⚠️ መጀመሪያ /start ብለው ስልክ ቁጥርዎን ያጋሩ።");
+    if (!w) {
+      return bot.sendMessage(chatId, "⚠️ መጀመሪያ /start ብለው ስልክ ቁጥርዎን ያጋሩ።");
+    }
     const name = w.full_name || w.username || "Player";
     const phone = w.phone || "-";
     const dep = Number(w.total_deposited || 0).toFixed(2);
@@ -96,14 +196,16 @@ function sendProfile(chatId, tgId) {
       `💰 ዋና ሂሳብ (Main): ${mainBal} ETB\n` +
       `📥 ጠቅላላ ዲፖዚት: ${dep} ETB\n` +
       `🏆 ጠቅላላ ድል: ${won} ETB`,
-      { parse_mode: "Markdown", reply_markup: getMainMenu() }
+      { parse_mode: "Markdown", reply_markup: getMainMenu(userLang[chatId]) }
     );
   }).catch((e) => console.error("PROFILE ERROR:", e.message));
 }
 
 function sendAccount(chatId, tgId) {
   return getWalletByTg(tgId).then((w) => {
-    if (!w) return bot.sendMessage(chatId, "⚠️ መጀመሪያ /start ብለው ስልክ ቁጥርዎን ያጋሩ።");
+    if (!w) {
+      return bot.sendMessage(chatId, "⚠️ መጀመሪያ /start ብለው ስልክ ቁጥርዎን ያጋሩ።");
+    }
     const playBal = Number(w.play_balance || 0).toFixed(2);
     const mainBal = Number(w.balance || 0).toFixed(2);
     return bot.sendMessage(
@@ -114,7 +216,9 @@ function sendAccount(chatId, tgId) {
       `ℹ️ ለመጫወት ቢያንስ ${MIN_DEPOSIT} ETB ዲፖዚት ያድርጉ። ወጪ (Withdraw) ከ100 ETB ጀምሮ ይፈቀዳል።`,
       {
         parse_mode: "Markdown",
-        reply_markup: { inline_keyboard: [[{ text: "📊 ሙሉ ሂሳብ ክፈት", web_app: { url: WEB_APP_URL } }]] }
+        reply_markup: {
+          inline_keyboard: [[{ text: "📊 ሙሉ ሂሳብ ክፈት", web_app: { url: WEB_APP_URL } }]]
+        }
       }
     );
   }).catch((e) => console.error("ACCOUNT ERROR:", e.message));
@@ -127,7 +231,9 @@ function sendDeposit(chatId) {
     `አሁን የሚሰራው የክፍያ መንገድ Telebirr ብቻ ነው። ለመቀጠል ከታች ይምረጡ፦`,
     {
       parse_mode: "Markdown",
-      reply_markup: { inline_keyboard: [[{ text: "📱 Telebirr (ከ10 ETB ጀምሮ)", callback_data: "dep_telebirr" }]] }
+      reply_markup: {
+        inline_keyboard: [[{ text: "📱 Telebirr (ከ10 ETB ጀምሮ)", callback_data: "dep_telebirr" }]]
+      }
     }
   ).catch((err) => console.error("DEPOSIT ERROR:", err.message));
 }
@@ -140,10 +246,12 @@ function sendWithdraw(chatId) {
     {
       parse_mode: "Markdown",
       reply_markup: {
-        inline_keyboard: [[
-          { text: "📱 Telebirr", callback_data: "with_telebirr" },
-          { text: "🏦 CBE", callback_data: "with_cbe" }
-        ]]
+        inline_keyboard: [
+          [
+            { text: "📱 Telebirr", callback_data: "with_telebirr" },
+            { text: "🏦 CBE", callback_data: "with_cbe" }
+          ]
+        ]
       }
     }
   ).catch((err) => console.error("WITHDRAW ERROR:", err.message));
@@ -171,7 +279,9 @@ async function sendInvite(chatId, tgId) {
     `🎮 Play Wallet: *${playBal.toFixed(2)} ETB*`,
     {
       parse_mode: "Markdown",
-      reply_markup: { inline_keyboard: [[{ text: "🚀 ሊንኬን አጋራ (Share)", url: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${shareText}` }]] }
+      reply_markup: {
+        inline_keyboard: [[{ text: "🚀 ሊንኬን አጋራ (Share)", url: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${shareText}` }]]
+      }
     }
   ).catch((err) => console.error("INVITE ERROR:", err.message));
 }
@@ -217,7 +327,9 @@ bot.onText(/\/start(?:\s+(\S+))?/, async (msg, match) => {
   if (match && match[1]) pendingRef[msg.from.id] = match[1];
   try {
     const existing = await getWalletByTg(msg.from.id);
-    if (existing && existing.phone) return sendAccountSummary(msg.chat.id, existing);
+    if (existing && existing.phone) {
+      return sendAccountSummary(msg.chat.id, existing);
+    }
   } catch (e) {}
 
   const img = fs.readdirSync('.').find(f => /\.(jpg|jpeg)$/i.test(f)) || "./logo.jpg";
@@ -238,7 +350,9 @@ bot.onText(/\/start(?:\s+(\S+))?/, async (msg, match) => {
 
 bot.onText(/\/play/, (msg) => {
   bot.sendMessage(msg.chat.id, "🎱 ጨዋታውን ለመጀመር ከታች ያለውን ቁልፍ ይጫኑ፦", {
-    reply_markup: { inline_keyboard: [[{ text: "🎮 ፈታ ቢንጎ ተጫወት", web_app: { url: WEB_APP_URL } }]] }
+    reply_markup: {
+      inline_keyboard: [[{ text: "🎮 ፈታ ቢንጎ ተጫወት", web_app: { url: WEB_APP_URL } }]]
+    }
   }).catch((err) => console.error("PLAY ERROR:", err.message));
 });
 bot.onText(/\/account/, (msg) => sendAccount(msg.chat.id, msg.from.id));
@@ -257,15 +371,15 @@ bot.on('message', (msg) => {
   if (t === "📤 ወጪ (Withdraw)") return sendWithdraw(msg.chat.id);
   if (t === "🔗 ጋብዝ & አግኝ") return sendInvite(msg.chat.id, msg.from.id);
   if (t === "🎟️ ፕሮሞ ኮድ") {
-    return bot.sendMessage(msg.chat.id, "🎟️ ፕሮሞ ኮድ በቅርቡ ይጀምራል!", { reply_markup: getMainMenu() });
+    return bot.sendMessage(msg.chat.id, "🎟️ ፕሮሞ ኮድ በቅርቡ ይጀምራል!", { reply_markup: getMainMenu(userLang[msg.chat.id]) });
   }
   if (t === "🌐 ቋንቋ (Language)") {
     const next = userLang[msg.chat.id] === 'en' ? 'am' : 'en';
     userLang[msg.chat.id] = next;
     const label = next === 'en'
-      ? "🌐 Language switched to English (buttons stay consistent). Use the buttons below:"
+      ? "🌐 Language switched to English (Amharic menu kept for consistency). Use the buttons below:"
       : "🌐 ቋንቋ ወደ አማርኛ ተቀይሯል። ከታች ያሉትን ቁልፎች ይጠቀሙ፦";
-    return bot.sendMessage(msg.chat.id, label, { reply_markup: getMainMenu() });
+    return bot.sendMessage(msg.chat.id, label, { reply_markup: getMainMenu(next) });
   }
 });
 
@@ -298,6 +412,7 @@ bot.on('contact', async (msg) => {
       const created = await sbReq("wallets", "POST", newPayload);
       walletRow = (Array.isArray(created) && created[0]) ? created[0] : newPayload;
 
+      // Inviter-only Play Wallet bonus (+10 ETB), strictly once per invited userId
       if (refId && refId !== uid) {
         const bonusDetail = `Invite Bonus (${uid})`;
         const dup = await sbReq(`transactions?detail=eq.${encodeURIComponent(bonusDetail)}&limit=1`).catch(() => []);
@@ -390,19 +505,127 @@ http.createServer(async (req, res) => {
     });
     return;
   }
-  if (req.method === "POST" && req.url === "/verify-telebirr") {
+  const reqUrl = new URL(req.url, "http://localhost");
+
+  if (req.method === "POST" && reqUrl.pathname === "/telebirr-sms-webhook") {
     let raw = "";
     req.on("data", c => raw += c);
     req.on("end", async () => {
+      res.setHeader("Content-Type", "application/json");
+      try {
+        let d = {};
+        try { d = JSON.parse(raw || "{}"); } catch (_) { d = { sms: raw }; }
+        const secret = String(reqUrl.searchParams.get("secret") || req.headers["x-sms-secret"] || d.secret || "").trim();
+        if (secret !== SMS_SECRET) {
+          res.writeHead(403);
+          return res.end(JSON.stringify({ ok: false, reason: "Invalid secret" }));
+        }
+
+        const smsText = String(d.sms || d.message || d.text || d.body || raw || "").trim();
+        if (!smsText) {
+          res.writeHead(200);
+          return res.end(JSON.stringify({ ok: false, reason: "Empty SMS" }));
+        }
+
+        const isCredit = /received|credited|ተቀብለዋል|ገብቷል|\/receipt\//i.test(smsText);
+        if (!isCredit) {
+          res.writeHead(200);
+          return res.end(JSON.stringify({ ok: true, ignored: true, reason: "Not a credit SMS" }));
+        }
+
+        const cleanRef = extractTelebirrRef(smsText);
+        const amount = extractTelebirrAmount(smsText);
+        if (!cleanRef || !amount || amount < MIN_DEPOSIT) {
+          res.writeHead(200);
+          return res.end(JSON.stringify({ ok: false, reason: "Ref or valid amount not found", tx_ref: cleanRef, amount }));
+        }
+
+        const approved = await sbReq(`deposit_requests?tx_ref=eq.${encodeURIComponent(cleanRef)}&status=eq.approved&limit=1`);
+        if (Array.isArray(approved) && approved.length > 0) {
+          res.writeHead(200);
+          return res.end(JSON.stringify({ ok: true, ignored: true, reason: "Already approved", tx_ref: cleanRef }));
+        }
+
+        // Case 1: Player submitted deposit ID first -> auto-approve pending request immediately
+        const pendingRows = await sbReq(`deposit_requests?tx_ref=eq.${encodeURIComponent(cleanRef)}&status=eq.pending&limit=1`);
+        if (Array.isArray(pendingRows) && pendingRows.length > 0) {
+          const p = pendingRows[0];
+          const uname = String(p.username || "");
+          const uid = uname.startsWith("tg_") ? uname.slice(3) : "";
+          await creditDepositToWallet({
+            uid,
+            uname,
+            amount,
+            cleanRef,
+            detailPrefix: "Auto Telebirr SMS",
+            existingReqId: p.id
+          });
+          if (uid) {
+            bot.sendMessage(uid, `✅ ዲፖዚትዎ (${amount} ETB • ${cleanRef}) በአውቶማቲክ ተረጋግጦ ወደ Play Walletዎ ገብቷል! መልካም ጨዋታ 🎮`).catch(() => {});
+          }
+          res.writeHead(200);
+          return res.end(JSON.stringify({ ok: true, action: "auto_approved", tx_ref: cleanRef, amount }));
+        }
+
+        // Case 2: SMS arrived first -> store as received for instant match in /verify-telebirr
+        const existingRec = await sbReq(`deposit_requests?tx_ref=eq.${encodeURIComponent(cleanRef)}&status=eq.received&limit=1`);
+        if (!Array.isArray(existingRec) || existingRec.length === 0) {
+          await sbReq("deposit_requests", "POST", {
+            username: "sms_received",
+            method: "Telebirr",
+            amount,
+            tx_ref: cleanRef,
+            status: "received"
+          });
+        }
+        res.writeHead(200);
+        return res.end(JSON.stringify({ ok: true, action: "stored_received", tx_ref: cleanRef, amount }));
+      } catch (e) {
+        res.writeHead(200);
+        return res.end(JSON.stringify({ ok: false, reason: e.message }));
+      }
+    });
+    return;
+  }
+
+  if (req.method === "POST" && reqUrl.pathname === "/verify-telebirr") {
+    let raw = "";
+    req.on("data", c => raw += c);
+    req.on("end", async () => {
+      res.setHeader("Content-Type", "application/json");
       try {
         const d = JSON.parse(raw || "{}");
         const rawRef = String(d.tx_ref || d.sms || "").trim();
-        const refMatch = rawRef.match(/\/receipt\/([A-Z0-9]{6,20})/i) || rawRef.match(/\b([A-Z0-9]{8,14})\b/);
-        const cleanRef = refMatch ? refMatch[1].toUpperCase() : rawRef.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
-        res.setHeader("Content-Type", "application/json");
+        const cleanRef = extractTelebirrRef(rawRef);
         if (!cleanRef) return res.end(JSON.stringify({ ok: false, reason: "ትክክለኛ SMS ID አልተገኘም" }));
-        const used = await sbReq(`deposit_requests?tx_ref=eq.${cleanRef}&status=eq.approved`);
-        if (Array.isArray(used) && used.length > 0) return res.end(JSON.stringify({ ok: false, reason: "ይህ ID (" + cleanRef + ") ቀድሞውኑ ጥቅም ላይ ውሏል!" }));
+
+        const used = await sbReq(`deposit_requests?tx_ref=eq.${encodeURIComponent(cleanRef)}&status=eq.approved&limit=1`);
+        if (Array.isArray(used) && used.length > 0) {
+          return res.end(JSON.stringify({ ok: false, reason: "ይህ ID (" + cleanRef + ") ቀድሞውኑ ጥቅም ላይ ውሏል!" }));
+        }
+
+        const uid = String(d.user_id || ""), uname = String(d.username || "");
+
+        // Step 1: Check SMS webhook received deposits first (instant 100% automatic match)
+        const rec = await sbReq(`deposit_requests?tx_ref=eq.${encodeURIComponent(cleanRef)}&status=eq.received&limit=1`);
+        if (Array.isArray(rec) && rec.length > 0) {
+          const amount = Number(rec[0].amount || 0);
+          if (!amount || amount < MIN_DEPOSIT) {
+            return res.end(JSON.stringify({ ok: false, reason: `ቢያንስ ${MIN_DEPOSIT} ETB ያስገቡ!` }));
+          }
+          await creditDepositToWallet({
+            uid,
+            uname,
+            amount,
+            cleanRef,
+            detailPrefix: "Auto Telebirr SMS",
+            existingReqId: rec[0].id
+          });
+          res.writeHead(200);
+          return res.end(JSON.stringify({ ok: true, amount, source: "sms_webhook" }));
+        }
+
+        // Step 2: Fallback to EthioTelecom receipt fetch
         const r = await fetch(`https://transactioninfo.ethiotelecom.et/receipt/${cleanRef}`, { headers: { "User-Agent": "Mozilla/5.0" } });
         const html = await r.text();
         const hasReceiver = html.includes(MY_PHONE) || html.includes("251945212390") || /2519\*+2390|09\*+2390/i.test(html) || /yibrah/i.test(html);
@@ -417,8 +640,23 @@ http.createServer(async (req, res) => {
         if (!amount || amount < MIN_DEPOSIT) {
           return res.end(JSON.stringify({ ok: false, reason: `ቢያንስ ${MIN_DEPOSIT} ETB ያስገቡ!` }));
         }
-        const uid = String(d.user_id || ""), uname = String(d.username || "");
-        let wallets = await sbReq(`wallets?or=(user_id.eq.${encodeURIComponent(uid)},username.eq.${encodeURIComponent(uname)})&limit=1`);
-        let w = Array.isArray(wallets) ? wallets[0] : null;
-        if (!w) {
-          const created = await sbReq("wallets", "POST", { user_id: uid, username: uname || ("tg_" + uid),
+        await creditDepositToWallet({
+          uid,
+          uname,
+          amount,
+          cleanRef,
+          detailPrefix: "Auto Telebirr",
+          existingReqId: null
+        });
+
+        res.writeHead(200);
+        res.end(JSON.stringify({ ok: true, amount, source: "ethiotelecom" }));
+      } catch (e) {
+        res.writeHead(200);
+        res.end(JSON.stringify({ ok: false, reason: e.message }));
+      }
+    });
+  } else {
+    res.writeHead(200); res.end("Feta Bingo Server OK");
+  }
+}).listen(process.env.PORT || 3000);
