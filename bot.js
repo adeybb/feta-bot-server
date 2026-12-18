@@ -16,7 +16,13 @@ const bot = new TelegramBot(process.env.BOT_TOKEN, {
 });
 
 bot.on('polling_error', (err) => console.error('POLLING ERROR:', err.message));
-bot.deleteMyCommands().catch(() => {});
+bot.setMyCommands([
+  { command: 'play', description: '🎮 ጌም ይጫወቱ' },
+  { command: 'account', description: '💰 ሂሳብ ማረጋገጫ' },
+  { command: 'deposit', description: '📥 ገቢ (10 ETB+)' },
+  { command: 'withdraw', description: '📤 ወጪ (100 ETB+)' },
+  { command: 'invite', description: '🔗 ጋብዝ & አግኝ (+10 ETB)' }
+]).catch((err) => console.error('CMD ERROR:', err.message));
 
 const pendingRef = {};
 const userLang = {};
