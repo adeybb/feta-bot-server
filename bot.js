@@ -397,17 +397,23 @@ http.createServer(async (req, res) => {
       try {
         const d = JSON.parse(raw || "{}");
         const rawRef = String(d.tx_ref || d.sms || "").trim();
-        const refMatch = rawRef.match(/\b([A-Z0-9]{8,14})\b/);
-        const cleanRef = refMatch ? refMatch[1] : rawRef.replace(/[^A-Za-z0-9]/g, "");
-        if (!cleanRef) return res.end(JSON.stringify({ ok: false, reason: "Invalid ID" }));
+        const refMatch = rawRef.match(/\/receipt\/([A-Z0-9]{6,20})/i) || rawRef.match(/\b([A-Z0-9]{8,14})\b/);
+        const cleanRef = refMatch ? refMatch[1].toUpperCase() : rawRef.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+        res.setHeader("Content-Type", "application/json");
+        if (!cleanRef) return res.end(JSON.stringify({ ok: false, reason: "ትክክለኛ SMS ID አልተገኘም" }));
         const used = await sbReq(`deposit_requests?tx_ref=eq.${cleanRef}&status=eq.approved`);
-        if (Array.isArray(used) && used.length > 0) return res.end(JSON.stringify({ ok: false, reason: "ይህ ID ቀድሞውኑ ጥቅም ላይ ውሏል!" }));
-        const r = await fetch(`https://transactioninfo.ethiotelecom.et/receipt/${cleanRef}`);
+        if (Array.isArray(used) && used.length > 0) return res.end(JSON.stringify({ ok: false, reason: "ይህ ID (" + cleanRef + ") ቀድሞውኑ ጥቅም ላይ ውሏል!" }));
+        const r = await fetch(`https://transactioninfo.ethiotelecom.et/receipt/${cleanRef}`, { headers: { "User-Agent": "Mozilla/5.0" } });
         const html = await r.text();
-        const hasPhone = html.includes(MY_PHONE) || html.includes("251945212390");
-        const amtMatch = html.match(/Settled Amount[\s\S]{0,120}?([0-9]+(?:\.[0-9]+)?)\s*Birr/i) || html.match(/([0-9]+(?:\.[0-9]+)?)\s*ETB/i);
-        if (!hasPhone || !amtMatch) return res.end(JSON.stringify({ ok: false, reason: "ረሲቱ አልተገኘም — ወደ Admin ይላካል።" }));
-        const amount = parseFloat(amtMatch[1]);
+        const hasReceiver = html.includes(MY_PHONE) || html.includes("251945212390") || /2519\*+2390|09\*+2390/i.test(html) || /yibrah/i.test(html);
+        const amtMatch =
+          html.match(/Settled Amount[\s\S]{0,160}?([0-9,]+(?:\.[0-9]+)?)\s*(?:Birr|ETB)/i) ||
+          html.match(/Total Paid Amount[\s\S]{0,160}?([0-9,]+(?:\.[0-9]+)?)\s*(?:Birr|ETB)/i) ||
+          html.match(/Amount[\s\S]{0,120}?([0-9,]+(?:\.[0-9]+)?)\s*(?:Birr|ETB)/i) ||
+          html.match(/([0-9,]+(?:\.[0-9]+)?)\s*(?:Birr|ETB)/i);
+        if (!hasReceiver) return res.end(JSON.stringify({ ok: false, reason: "የተቀባዩ ስም/ስልክ (Yibrah / 0945212390) በደረሰኙ (" + cleanRef + ") ላይ አልተገኘም።" }));
+        if (!amtMatch) return res.end(JSON.stringify({ ok: false, reason: "የገንዘቡ መጠን በደረሰኙ (" + cleanRef + ") ላይ አልተነበበም።" }));
+        const amount = parseFloat(String(amtMatch[1]).replace(/,/g, ""));
         if (!amount || amount < MIN_DEPOSIT) {
           return res.end(JSON.stringify({ ok: false, reason: `ቢያንስ ${MIN_DEPOSIT} ETB ያስገቡ!` }));
         }
@@ -415,21 +421,4 @@ http.createServer(async (req, res) => {
         let wallets = await sbReq(`wallets?or=(user_id.eq.${encodeURIComponent(uid)},username.eq.${encodeURIComponent(uname)})&limit=1`);
         let w = Array.isArray(wallets) ? wallets[0] : null;
         if (!w) {
-          const created = await sbReq("wallets", "POST", { user_id: uid, username: uname || ("tg_" + uid), balance: 0, play_balance: 0, total_deposited: 0, total_withdrawn: 0 });
-          w = created[0];
-        }
-        await sbReq(`wallets?id=eq.${w.id}`, "PATCH", { play_balance: Number(w.play_balance || 0) + amount, total_deposited: Number(w.total_deposited || 0) + amount });
-        await sbReq("transactions", "POST", { wallet_id: w.id, tx_type: "deposit", amount, detail: `Auto Telebirr (${cleanRef})` });
-        await sbReq("deposit_requests", "POST", { username: w.username || uname, method: "Telebirr", amount, tx_ref: cleanRef, status: "approved" });
-
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ ok: true, amount }));
-      } catch (e) {
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ ok: false, reason: e.message }));
-      }
-    });
-  } else {
-    res.writeHead(200); res.end("Feta Bingo Server OK");
-  }
-}).listen(process.env.PORT || 3000);
+          const created = await sbReq("wallets", "POST", { user_id: uid, username: uname || ("tg_" + uid),
